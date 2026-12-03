@@ -1,5 +1,9 @@
+mod is_ancestor;
+mod is_descendant;
 mod nlevel;
-mod text2ltree;
+mod text2tree;
 
-pub use nlevel::sqlite_nlevel;
-pub use text2ltree::sqlite_is_valid_ltree;
+pub use is_ancestor::sqlite_ltree_is_ancestor;
+pub use is_descendant::sqlite_ltree_is_descendant;
+pub use nlevel::sqlite_ltree_nlevel;
+pub use text2tree::sqlite_ltree_is_valid;

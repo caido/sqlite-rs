@@ -1,5 +1,7 @@
 mod functions;
 
+pub mod setup;
+
 use sqlite_ffi::{Connection, SqliteError};
 use sqlite_ffi_macros::sqlite_entrypoint;
 
@@ -8,31 +10,18 @@ pub(crate) mod utils;
 
 #[sqlite_entrypoint]
 pub fn sqlite3_ltree_init(connection: Connection) -> Result<(), SqliteError> {
-
-    connection.create_function("nlevel", 1, functions::sqlite_nlevel)?;
-    connection.create_function("is_valid_ltree", 1, functions::sqlite_is_valid_ltree)?;
-
-
-/*     define_scalar_function(db, "text2ltree", 1, functions::text2ltree, flags)?;
-    define_scalar_function(db, "ltree2text", 1, functions::ltree2text, flags)?;
-    define_scalar_function(
-        db,
-        "ltree_isancestor",
+    connection.create_function("ltree_nlevel", 1, functions::sqlite_ltree_nlevel)?;
+    connection.create_function("ltree_is_valid", 1, functions::sqlite_ltree_is_valid)?;
+    //connection.create_function("ltree_match_text", 2, functions::sqlite_ltree_match_text)?;
+    //connection.create_function("ltree_match", 2, functions::sqlite_ltree_match)?;
+    connection.create_function("ltree_is_ancestor", 2, functions::sqlite_ltree_is_ancestor)?;
+    connection.create_function(
+        "ltree_is_descendant",
         2,
-        functions::ltree_isancestor,
-        flags,
+        functions::sqlite_ltree_is_descendant,
     )?;
-    define_scalar_function(
-        db,
-        "ltree_isdescendant",
-        2,
-        functions::ltree_isdescendant,
-        flags,
-    )?;
-    define_scalar_function(db, "ltree_match", 2, functions::ltree_match, flags)?;
-    define_scalar_function(db, "ltree_matchtext", 2, functions::ltree_matchtext, flags)?;
 
-    define_virtual_table_writeable::<vtab::LtreeIndexTable>(db, "ltree_index", None)?;
- */
+    //define_virtual_table_writeable::<vtab::LtreeIndexTable>(db, "ltree_index", None)?;
+
     Ok(())
 }
