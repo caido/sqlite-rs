@@ -10,6 +10,7 @@ mod queries;
 mod register;
 mod utils;
 mod values;
+mod virtual_table;
 
 pub use blob::SqliteBlob;
 pub use connection::Connection;
