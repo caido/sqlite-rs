@@ -8,14 +8,13 @@ use std::{
     mem, ptr,
 };
 
+pub use index::{ConstraintOp, IndexConstraint, IndexInfo, IndexOrderBy};
 use libsqlite3_sys::{SQLITE_OK, sqlite3, sqlite3_create_module_v2, sqlite3_module};
+pub use types::{UpdateVTab, VTab, VTabArgs, VTabCursor};
 
 use crate::{
     Connection, SqliteError,
-    virtual_table::{
-        callbacks::*,
-        types::{ModuleData, UpdateVTab, VTab},
-    },
+    virtual_table::{callbacks::*, types::ModuleData},
 };
 
 impl Connection {
