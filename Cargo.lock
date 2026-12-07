@@ -92,6 +92,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ltree"
+version = "0.1.0"
+dependencies = [
+ "libsqlite3-sys",
+ "sqlite-ffi",
+ "sqlite-ffi-macros",
+ "thiserror",
+]
+
+[[package]]
 name = "matcher"
 version = "0.1.0"
 dependencies = [
