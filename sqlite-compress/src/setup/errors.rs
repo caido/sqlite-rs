@@ -16,6 +16,8 @@ pub enum SetupError {
     InvalidConfig(&'static str),
     #[error("invalid config: not enough samples available: {count} < {min_samples}")]
     InsufficientSamples { count: i64, min_samples: usize },
+    #[error("not enough new samples to retrain: {available} < {required}")]
+    InsufficientGrowth { available: i64, required: i64 },
     #[error("dict train error: {0}")]
     DictTrain(String),
     #[error("connection state missing")]

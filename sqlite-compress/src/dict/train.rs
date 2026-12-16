@@ -275,9 +275,10 @@ fn has_retrain_required<C: AsRef<Connection>>(
         return Ok(());
     }
 
-    Err(SetupError::InvalidConfig(
-        "not enough samples available: {available} < {last} + {retrain_growth}",
-    ))
+    Err(SetupError::InsufficientGrowth {
+        available,
+        required,
+    })
 }
 
 /// Samples fetched per random query. Scales with `max_samples` so we keep

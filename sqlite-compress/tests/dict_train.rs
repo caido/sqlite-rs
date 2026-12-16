@@ -493,12 +493,7 @@ fn train_skips_when_growth_below_threshold() {
     insert_samples(&state, 3);
 
     let err = train_all(&db, &config, 1024, TrainOptions::default()).unwrap_err();
-    assert!(matches!(
-        err,
-        SetupError::InvalidConfig(
-            "not enough samples available: {available} < {last} + {retrain_growth}"
-        )
-    ));
+    assert!(matches!(err, SetupError::InsufficientGrowth { .. }));
 
     let rows = state
         .as_ref()
@@ -763,12 +758,7 @@ fn train_retrains_with_progressive_policy_tiers() {
     let last_row_count = sample_count as i64;
     insert_samples(&state, 10);
     let err = train_all(&db, &config, 1024, TrainOptions::default()).unwrap_err();
-    assert!(matches!(
-        err,
-        SetupError::InvalidConfig(
-            "not enough samples available: {available} < {last} + {retrain_growth}"
-        )
-    ));
+    assert!(matches!(err, SetupError::InsufficientGrowth { .. }));
 
     let growth_tier1 = policy.min_growth(last_row_count, 2) as usize;
     assert_eq!(growth_tier1, 17);
