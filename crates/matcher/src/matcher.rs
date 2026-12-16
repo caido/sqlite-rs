@@ -211,7 +211,11 @@ fn find_group(group: &[Segment], hay: &[u8], mut from: usize, eof: bool) -> Grou
 
         match match_at(group, hay, start, eof) {
             Step::Match(end) => return Group::Found(end),
-            Step::Mismatch => from = start + 1,
+            // A leading `_` must start at a character boundary on every retry.
+            Step::Mismatch => match any_len(&hay[start..], eof) {
+                Some(width) => from = start + width,
+                None => return Group::Pending(start),
+            },
             Step::NeedMore => return Group::Pending(start),
         }
     }
@@ -358,6 +362,19 @@ mod tests {
         assert!(matches("a_%z", b"ab----Z"));
         assert!(matches("%_%", b"z"));
         assert!(!matches("a_", b"a"));
+    }
+
+    #[test]
+    fn wildcard_retries_at_character_boundaries() {
+        let matcher = Matcher::compile(b"__x", false);
+        for (input, expected) in [
+            ("🌍x".as_bytes(), false),
+            ("🌍abx".as_bytes(), true),
+            (b"a\x80\x81x".as_slice(), true),
+        ] {
+            assert_eq!(matcher.find_in(input, 0).unwrap(), expected);
+            assert_eq!(matcher.find_in(Trickle(input), 0).unwrap(), expected);
+        }
     }
 
     #[test]
