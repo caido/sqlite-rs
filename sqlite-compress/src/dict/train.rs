@@ -18,7 +18,14 @@ use crate::{
     utils::quote_qualified,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrainStage {
+    Sampling,
+    BuildingDictionary,
+}
+
 pub struct TrainProgress {
+    pub stage: TrainStage,
     pub schema: String,
     pub table: String,
     pub column: String,
@@ -268,9 +275,10 @@ fn has_retrain_required<C: AsRef<Connection>>(
         return Ok(());
     }
 
-    Err(SetupError::InvalidConfig(
-        "not enough samples available: {available} < {last} + {retrain_growth}",
-    ))
+    Err(SetupError::InsufficientGrowth {
+        available,
+        required,
+    })
 }
 
 /// Samples fetched per random query. Scales with `max_samples` so we keep
@@ -378,6 +386,7 @@ fn build_dictionary<F: FnMut(TrainProgress)>(
             && let Some(cb) = options.on_progress.as_mut()
         {
             cb(TrainProgress {
+                stage: TrainStage::Sampling,
                 schema: schema.to_string(),
                 table: table_name.to_string(),
                 column: column_name.to_string(),
@@ -391,6 +400,17 @@ fn build_dictionary<F: FnMut(TrainProgress)>(
         return Err(SetupError::DictTrain(
             "no non-empty samples available".to_string(),
         ));
+    }
+
+    if let Some(cb) = options.on_progress.as_mut() {
+        cb(TrainProgress {
+            stage: TrainStage::BuildingDictionary,
+            schema: schema.to_string(),
+            table: table_name.to_string(),
+            column: column_name.to_string(),
+            samples_done: sizes.len(),
+            samples_target: max_samples,
+        });
     }
 
     zstd::dict::from_continuous(&corpus, &sizes, dict_capacity)

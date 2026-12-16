@@ -1,7 +1,7 @@
 use sqlite_compress::{
     DEFAULT_LEVEL, DEFAULT_RETRAIN_POLICY, ExtensionState, RetrainPolicy, SchemaName, SetupColumn,
-    SetupConfig, SetupError, SetupTable, TableName, TrainOptions, TrainProgress, setup, train_all,
-    train_by_column,
+    SetupConfig, SetupError, SetupTable, TableName, TrainOptions, TrainProgress, TrainStage, setup,
+    train_all, train_by_column,
 };
 
 mod common;
@@ -493,12 +493,7 @@ fn train_skips_when_growth_below_threshold() {
     insert_samples(&state, 3);
 
     let err = train_all(&db, &config, 1024, TrainOptions::default()).unwrap_err();
-    assert!(matches!(
-        err,
-        SetupError::InvalidConfig(
-            "not enough samples available: {available} < {last} + {retrain_growth}"
-        )
-    ));
+    assert!(matches!(err, SetupError::InsufficientGrowth { .. }));
 
     let rows = state
         .as_ref()
@@ -763,12 +758,7 @@ fn train_retrains_with_progressive_policy_tiers() {
     let last_row_count = sample_count as i64;
     insert_samples(&state, 10);
     let err = train_all(&db, &config, 1024, TrainOptions::default()).unwrap_err();
-    assert!(matches!(
-        err,
-        SetupError::InvalidConfig(
-            "not enough samples available: {available} < {last} + {retrain_growth}"
-        )
-    ));
+    assert!(matches!(err, SetupError::InsufficientGrowth { .. }));
 
     let growth_tier1 = policy.min_growth(last_row_count, 2) as usize;
     assert_eq!(growth_tier1, 17);
@@ -888,11 +878,13 @@ fn train_by_column_reports_progress() {
     setup(&db, &config).unwrap();
 
     let mut reports = Vec::new();
+    let mut stages = Vec::new();
     let mut options = TrainOptions {
         cancel: None,
         progress_every,
         on_progress: Some(|p: TrainProgress| {
             reports.push((p.samples_done, p.samples_target));
+            stages.push(p.stage);
         }),
     };
 
@@ -914,6 +906,8 @@ fn train_by_column_reports_progress() {
     );
     assert!(reports.windows(2).all(|w| w[0].0 <= w[1].0));
     assert_eq!(reports.last(), Some(&(max_samples, max_samples)));
+    assert_eq!(stages.first(), Some(&TrainStage::Sampling));
+    assert_eq!(stages.last(), Some(&TrainStage::BuildingDictionary));
 }
 
 #[test]

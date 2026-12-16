@@ -12,7 +12,8 @@ pub const DEFAULT_RETRAIN_POLICY: RetrainPolicy = RetrainPolicy::Progressive {
 };
 
 pub use dict::{
-    ColumnKey, DictId, TrainOptions, TrainProgress, errors::DictError, train_all, train_by_column,
+    ColumnKey, DictId, TrainOptions, TrainProgress, TrainStage, errors::DictError, train_all,
+    train_by_column,
 };
 pub use functions::{CodecError, CodecKind, DEFAULT_LEVEL, Header};
 pub use setup::{
