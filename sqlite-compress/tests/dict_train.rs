@@ -1,7 +1,7 @@
 use sqlite_compress::{
     DEFAULT_LEVEL, DEFAULT_RETRAIN_POLICY, ExtensionState, RetrainPolicy, SchemaName, SetupColumn,
-    SetupConfig, SetupError, SetupTable, TableName, TrainOptions, TrainProgress, setup, train_all,
-    train_by_column,
+    SetupConfig, SetupError, SetupTable, TableName, TrainOptions, TrainProgress, TrainStage, setup,
+    train_all, train_by_column,
 };
 
 mod common;
@@ -888,11 +888,13 @@ fn train_by_column_reports_progress() {
     setup(&db, &config).unwrap();
 
     let mut reports = Vec::new();
+    let mut stages = Vec::new();
     let mut options = TrainOptions {
         cancel: None,
         progress_every,
         on_progress: Some(|p: TrainProgress| {
             reports.push((p.samples_done, p.samples_target));
+            stages.push(p.stage);
         }),
     };
 
@@ -914,6 +916,8 @@ fn train_by_column_reports_progress() {
     );
     assert!(reports.windows(2).all(|w| w[0].0 <= w[1].0));
     assert_eq!(reports.last(), Some(&(max_samples, max_samples)));
+    assert_eq!(stages.first(), Some(&TrainStage::Sampling));
+    assert_eq!(stages.last(), Some(&TrainStage::BuildingDictionary));
 }
 
 #[test]
