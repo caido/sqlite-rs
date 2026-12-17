@@ -4,7 +4,7 @@ members = [
   "reglite",
   "crates/sqlite-ffi",
   "crates/sqlite-ffi-macros", 
-  "crates/matcher",
+  "crates/matcher", "ltree",
 ]
 resolver = "2"
 
