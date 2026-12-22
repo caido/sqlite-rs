@@ -120,7 +120,7 @@ fn fast_path_ordered_segments<R: Read>(
 ///
 /// The leftmost match of a group leaves the most room for the next ones, so
 /// backtracking never crosses a `Skip`: on mismatch, only the group's start
-/// moves forward, to the next hit of its first literal.
+/// moves forward, guided by the next hit of its first literal.
 fn slow_path_with_any<R: Read>(
     mut reader: R,
     segments: &[Segment],
@@ -192,28 +192,66 @@ enum Group {
     Missing,
 }
 
+/// Longest UTF-8 character, so the most bytes one `_` can match.
+const MAX_ANY_LEN: usize = 4;
+
 /// Finds the leftmost match of a `Skip`-free group starting at or after `from`.
+///
+/// The group's first literal is searched for, then the starts that its leading
+/// `_`s allow before the hit are tried from left to right. Starts further left
+/// cannot reach the hit, and no earlier hit exists for them to match.
 fn find_group(group: &[Segment], hay: &[u8], mut from: usize, eof: bool) -> Group {
+    let leading = group
+        .iter()
+        .take_while(|s| matches!(s, Segment::Any))
+        .count();
+    let Some(Segment::Literal(finder)) = group.get(leading) else {
+        return find_any_group(group, hay, from, eof);
+    };
+    let max_leading_len = leading * MAX_ANY_LEN;
+
     loop {
-        let start = match &group[0] {
-            Segment::Literal(f) => match f.find(&hay[from..]) {
-                Some(i) => from + i,
-                None if eof => return Group::Missing,
-                None => {
-                    let tail = hay.len().saturating_sub(f.needle().len() - 1);
-                    return Group::Pending(tail.max(from));
-                }
-            },
-            _ if from < hay.len() => from,
-            _ if eof => return Group::Missing,
-            _ => return Group::Pending(from),
+        // Each leading `_` takes at least one byte.
+        let search_from = from + leading;
+        let hit = hay
+            .get(search_from..)
+            .and_then(|rest| finder.find(rest))
+            .map(|i| search_from + i);
+        let Some(hit) = hit else {
+            if eof {
+                return Group::Missing;
+            }
+            // The literal may be split by the end of the buffer.
+            let tail = hay.len().saturating_sub(finder.needle().len() - 1);
+            return Group::Pending(tail.saturating_sub(max_leading_len).max(from));
         };
 
+        let first = hit.saturating_sub(max_leading_len).max(from);
+        let last = hit - leading;
+        for start in first..=last {
+            match match_at(group, hay, start, eof) {
+                Step::Match(end) => return Group::Found(end),
+                Step::Mismatch => {}
+                Step::NeedMore => return Group::Pending(start),
+            }
+        }
+        from = last + 1;
+    }
+}
+
+/// `find_group` for a group made only of `_`, which has no literal to search.
+fn find_any_group(group: &[Segment], hay: &[u8], from: usize, eof: bool) -> Group {
+    for start in from..hay.len() {
         match match_at(group, hay, start, eof) {
             Step::Match(end) => return Group::Found(end),
-            Step::Mismatch => from = start + 1,
+            Step::Mismatch => {}
             Step::NeedMore => return Group::Pending(start),
         }
+    }
+    if eof {
+        Group::Missing
+    } else {
+        Group::Pending(hay.len())
     }
 }
 
@@ -391,5 +429,96 @@ mod tests {
             assert!(m.find_in(&b"abc---abc"[..], 3).unwrap());
             assert!(!m.find_in(&b"abc------"[..], 1).unwrap());
         }
+    }
+
+    /// Checks the whole haystack in one read, then one byte per read.
+    fn assert_matches(pattern: &str, haystack: &[u8], expected: bool) {
+        let m = Matcher::compile(pattern.as_bytes(), false);
+        assert_eq!(
+            m.find_in(haystack, 0).unwrap(),
+            expected,
+            "{pattern:?} on {haystack:?}"
+        );
+        assert_eq!(
+            m.find_in(Trickle(haystack), 0).unwrap(),
+            expected,
+            "{pattern:?} on {haystack:?}, one byte per read"
+        );
+    }
+
+    #[test]
+    fn leading_any_before_literal() {
+        assert_matches("%_erver: %", b"Date: x\r\nServer: y", true);
+        assert_matches("_erver", b"erver", false);
+        assert_matches("_erver", b"erver erver", true);
+        assert_matches("__c", b"abc", true);
+        assert_matches("__c", b"bc", false);
+        assert_matches("__c", b"cc-c", true);
+        assert_matches("_b_d", b"abxxabcd", true);
+        assert_matches("_b_d", b"abxxabcx", false);
+    }
+
+    #[test]
+    fn leading_any_takes_multi_byte_and_invalid_characters() {
+        // The end of the first group tells how many bytes the `_`s took.
+        for c in ["é", "€", "😀"] {
+            assert_matches("a_b", format!("a{c}b").as_bytes(), true);
+            assert_matches("a%_b", format!("a{c}b").as_bytes(), true);
+            assert_matches("__b", format!("{c}{c}b").as_bytes(), true);
+            assert_matches("_b%_b", format!("{c}b{c}b").as_bytes(), true);
+            assert_matches("_b%_b", format!("{c}bb").as_bytes(), false);
+        }
+        // A start inside a character takes its continuation bytes one by one.
+        assert_matches("__b", "€b".as_bytes(), true);
+        assert_matches("___b", "€b".as_bytes(), false);
+        assert_matches("__b", "éb".as_bytes(), false);
+
+        assert_matches("_b", b"\xFFb", true);
+        assert_matches("__b", b"\xE2\x82b", true);
+        assert_matches("___b", b"\xE2\x82b", false);
+        assert_matches("_b", b"\xF0b", true);
+        assert_matches("_\u{e9}", b"\xC3\xC3\xA9", true);
+    }
+
+    #[test]
+    fn leading_any_ignores_literal_too_close_to_previous_group() {
+        assert_matches("ab%_b", b"abb", false);
+        assert_matches("ab%_b", b"abb-b", true);
+        assert_matches("ab%_b", b"abxb", true);
+        assert_matches("a%__b", b"axb", false);
+        assert_matches("a%__b", b"axbb", true);
+        assert_matches("a%__b", b"a\xC3\xA9b", false);
+        assert_matches("a%__b", b"a\xC3\xA9xb", true);
+    }
+
+    #[test]
+    fn leading_any_tries_leftmost_start_first() {
+        // Taking the later start would leave no `c` after the group.
+        assert_matches("_a_%c", b"xaaac", true);
+        assert_matches("_a_%c", b"xaac", true);
+        assert_matches("_a_%c", b"xac", false);
+    }
+
+    #[test]
+    fn leading_any_matches_across_full_chunks() {
+        for (pattern, tail) in [("_needle", "énEEdle"), ("__needle", "😀😀needle")] {
+            for shift in 0..=tail.len() {
+                let mut haystack = vec![b'.'; STREAM_CHUNK - shift];
+                haystack.extend_from_slice(tail.as_bytes());
+                assert!(matches(pattern, &haystack), "{pattern:?} at -{shift}");
+                haystack.pop();
+                assert!(!matches(pattern, &haystack), "{pattern:?} at -{shift}");
+            }
+        }
+    }
+
+    #[test]
+    fn leading_any_keeps_buffer_bounded() {
+        let group = compile_segments(b"__needle", false);
+        let hay = vec![b'.'; STREAM_CHUNK];
+        let Group::Pending(from) = find_group(&group, &hay, 0, false) else {
+            panic!("expected to need more input");
+        };
+        assert_eq!(hay.len() - from, 2 * MAX_ANY_LEN + "needle".len() - 1);
     }
 }
