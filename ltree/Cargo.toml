@@ -1,0 +1,26 @@
+[package]
+name = "ltree"
+authors = ["Caido Labs Inc. <dev@caido.io>"]
+repository = "https://github.com/caido/sqlite-rs"
+license = "MIT"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+thiserror = { workspace = true }
+libsqlite3-sys = { workspace = true }
+sqlite-ffi = { workspace = true }
+sqlite-ffi-macros = { workspace = true }
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+bundled = [
+    "sqlite-ffi/bundled",
+    "libsqlite3-sys/bundled",
+]
+loadable_extension = [
+    "sqlite-ffi/loadable_extension",
+    "libsqlite3-sys/loadable_extension",
+]
